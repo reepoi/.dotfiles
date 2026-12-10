@@ -11,6 +11,8 @@ T['parse and format round-trip'] = function()
   end
   eq(anchor.parse('a/b.py::C.m'), { path = 'a/b.py', symbol = 'C.m' })
   eq(anchor.parse('a/b.py:4-7'), { path = 'a/b.py', first = 4, last = 7 })
+  eq(anchor.parse('a/b.clj::area.:circle'), { path = 'a/b.clj', symbol = 'area.:circle' })
+  eq(anchor.parse('a/b.clj::helper-fn?'), { path = 'a/b.clj', symbol = 'helper-fn?' })
   eq(anchor.parse(''), nil)
 end
 
@@ -18,7 +20,7 @@ local root
 T['resolve'] = MiniTest.new_set({
   hooks = {
     pre_once = function()
-      root = H.repo({ ['pkg/mod.py'] = H.python })
+      root = H.repo({ ['pkg/mod.py'] = H.python, ['src/app.clj'] = H.clojure })
     end,
   },
 })
@@ -71,6 +73,77 @@ T['resolve']['unsaved buffer edits count'] = function()
   eq(lines_of('pkg/mod.py::top'), { 8, 11 })
   vim.api.nvim_buf_delete(buf, { force = true })
   eq(lines_of('pkg/mod.py::top'), { 6, 9 })
+end
+
+T['resolve']['clojure definitions, multimethods and protocols'] = function()
+  eq(lines_of('src/app.clj::helper-fn?'), { 3, 4 })
+  eq(lines_of('src/app.clj::area'), { 6, 6 })
+  eq(lines_of('src/app.clj::area.:circle'), { 7, 7 })
+  eq(lines_of('src/app.clj::area.:square'), { 8, 8 })
+  eq(lines_of('src/app.clj::Shape.perimeter'), { 11, 11 })
+  eq(lines_of('src/app.clj::Point'), { 13, 16 })
+  eq(lines_of('src/app.clj::Point.perimeter'), { 15, 16 })
+  eq(lines_of('src/app.clj::Circle.perimeter'), { 20, 21 })
+  eq(lines_of('src/app.clj::Circle'), 'no symbol Circle in src/app.clj')
+end
+
+-- The query contract, exercised with queries set for the test.
+T['query'] = MiniTest.new_set({
+  hooks = {
+    post_case = function()
+      vim.treesitter.query.set('python', 'slopscoop', nil)
+    end,
+  },
+})
+
+local function names(query, lines)
+  vim.treesitter.query.set('python', 'slopscoop', query)
+  return vim.tbl_map(function(s)
+    return { s.name, s.first, s.last }
+  end, anchor.symbols('python', lines))
+end
+
+T['query']['@extent widens the symbol'] = function()
+  local query = '((comment)* @extent . (function_definition name: (identifier) @name) @symbol)'
+  eq(names(query, { 'x = 1', '# one', '# two', 'def f():', '    pass' }), { { 'f', 2, 5 } })
+end
+
+T['query']['@qualifier and several @name nodes'] = function()
+  local query = [[
+    (class_definition
+      name: (identifier) @qualifier
+      body: (block (function_definition name: (identifier) @name . parameters: (parameters (identifier) @name)) @symbol))
+  ]]
+  eq(names(query, { 'class C:', '    def m(self):', '        pass' }), { { 'C.m.self', 2, 3 } })
+end
+
+T['query']['scopes qualify but are not symbols'] = function()
+  local query = [[
+    ((class_definition name: (identifier) @name) @symbol (#set! slopscoop.scope "true"))
+    (function_definition name: (identifier) @name) @symbol
+  ]]
+  eq(names(query, { 'class C:', '    def m(self):', '        pass' }), { { 'C.m', 2, 3 } })
+end
+
+T['query']['#gsub! rewrites names'] = function()
+  local query = '((function_definition name: (identifier) @name) @symbol (#gsub! @name "^test_" ""))'
+  eq(names(query, { 'def test_load():', '    pass' }), { { 'load', 1, 2 } })
+end
+
+T['query']['tags.scm files work as they are'] = function()
+  local tags = table.concat(vim.fn.readfile('deps/tree-sitter-python/queries/tags.scm'), '\n')
+  eq(names(tags, { 'X = 1', 'class C:', '    def m(self):', '        f(X)' }), {
+    { 'X', 1, 1 },
+    { 'C', 2, 4 },
+    { 'C.m', 3, 4 },
+  })
+end
+
+T['query']['a broken query is an error, not a crash'] = function()
+  vim.treesitter.query.set('python', 'slopscoop', '(nonsense) @symbol')
+  local symbols, err = anchor.symbols('python', { 'x = 1' })
+  eq(symbols, nil)
+  eq(err:match('^the slopscoop query for python does not compile') ~= nil, true)
 end
 
 return T

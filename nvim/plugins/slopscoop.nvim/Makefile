@@ -2,7 +2,13 @@
 
 NVIM ?= nvim
 CC ?= cc
-TS_PYTHON_VERSION = v0.25.0
+
+# Parsers for the tests, at the revisions nvim-treesitter pins.
+PARSERS = python clojure
+python_URL = https://github.com/tree-sitter/tree-sitter-python
+python_REV = v0.25.0
+clojure_URL = https://github.com/sogaiu/tree-sitter-clojure
+clojure_REV = e43eff80d17cf34852dcd92ca5e6986d23a7040f
 
 # Tests run with no user config and a scratch XDG tree.
 TEST_HOME = $(CURDIR)/.tests
@@ -17,17 +23,20 @@ test: deps
 test-file: deps
 	$(NVIM_TEST) -c "lua MiniTest.run_file('$(FILE)')"
 
-deps: deps/mini.test deps/parser/python.so
+deps: deps/mini.test $(PARSERS:%=deps/parser/%.so)
 
 deps/mini.test:
 	git clone --depth 1 https://github.com/nvim-mini/mini.test $@
 
-deps/tree-sitter-python:
-	git clone --depth 1 --branch $(TS_PYTHON_VERSION) https://github.com/tree-sitter/tree-sitter-python $@
+.PRECIOUS: deps/tree-sitter-%
+deps/tree-sitter-%:
+	git init -q $@
+	git -C $@ fetch -q --depth 1 $($*_URL) $($*_REV)
+	git -C $@ checkout -q FETCH_HEAD
 
-deps/parser/python.so: deps/tree-sitter-python
+deps/parser/%.so: deps/tree-sitter-%
 	mkdir -p deps/parser
-	$(CC) -O2 -shared -fPIC -I $</src $</src/parser.c $</src/scanner.c -o $@
+	$(CC) -O2 -shared -fPIC -I $</src $(wildcard $</src/*.c) -o $@
 
 clean:
 	rm -rf deps .tests

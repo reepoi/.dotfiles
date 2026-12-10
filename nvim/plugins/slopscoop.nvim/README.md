@@ -26,7 +26,7 @@ It has no dependencies, and it doesn't depend on any particular LSP.
 - Neovim 0.12 or later
 - git
 - A treesitter parser for each language whose symbols you anchor
-  (Python: `:TSInstall python`). Line anchors need no parser.
+  (e.g. `:TSInstall python clojure`). Line anchors need no parser.
 
 ## Installation
 
@@ -68,7 +68,7 @@ Anchors:
 
 | Anchor | Code |
 |---|---|
-| `path::Name` | a function, class or assignment, found with treesitter; nested names are dotted (`Class.method`), and decorators are included |
+| `path::Name` | a definition, found with the language's treesitter query; nested names are dotted (`Class.method`), and decorators are included. Python and Clojure are built in; see [Other languages](#other-languages) |
 | `path:12-20` | lines 12 to 20 |
 | `path:12` | line 12 |
 | `path` | the whole file |
@@ -181,14 +181,40 @@ Set a keymap to `false` to disable it. The highlight groups are
 
 ### Other languages
 
-Symbol anchors use the query `queries/<lang>/slopscoop.scm`. Capture the
-definition as `@symbol` and its name as `@name`. See `queries/python/` for an
-example.
+Symbol anchors use the treesitter query `queries/<lang>/slopscoop.scm` on
+`'runtimepath'`. Python and Clojure ship with the plugin. Add a query to your
+config to support another language, or extend a shipped one with `;extends`.
+Write and test queries with `:InspectTree` and `:EditQuery <lang>`.
+
+Each match of the query names one symbol:
+
+| Capture | Meaning |
+|---|---|
+| `@symbol` | the node whose lines the anchor covers |
+| `@name` | its name; several `@name` nodes are joined with dots |
+| `@extent` | optional; nodes that widen the range, e.g. `((attribute_item)* @extent . (function_item) @symbol)` |
+| `@qualifier` | optional; names put before `@name`, e.g. a Go method's receiver type |
+
+Enclosing symbols qualify a name (`Class.method`). A match with
+`(#set! slopscoop.scope "true")` only qualifies the symbols inside it, e.g. a
+Rust `impl` block. When matches share a `@name` node, the widest `@symbol`
+stands, so a pattern for a decorated definition can sit beside the plain one.
+Neovim's predicates and directives work: `#any-of?` to pick out Lisp forms,
+`#gsub!` to rewrite a name, `#offset!` to adjust a range.
+
+Many grammars ship a `queries/tags.scm` for code navigation. Copied as
+`slopscoop.scm`, it works as it is: `@definition.*` counts as `@symbol` and
+references are ignored.
+
+In Clojure, `(defmethod area :circle ...)` is `area.:circle` and the
+`defmulti` is `area`. Protocol methods are qualified by their record, type or
+`extend-type`, e.g. `Point.area`. Names with the same qualified name, such as
+separate arities, are ambiguous.
 
 ## Development
 
 ```sh
-make test                  # fetches mini.test, builds the Python parser, runs all tests
+make test                  # fetches mini.test, builds the test parsers, runs all tests
 make test-file FILE=tests/test_anchor.lua
 make test NVIM=/path/to/nvim
 ```

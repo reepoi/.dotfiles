@@ -3,7 +3,7 @@
 ---  path                  the whole file
 ---  path:12               line 12
 ---  path:12-20            lines 12 to 20
----  path::Class.method    a symbol, found with treesitter
+---  path::Class.method    a symbol, found with the language's slopscoop query
 local util = require('slopscoop.util')
 
 local M = {}
@@ -22,7 +22,7 @@ local M = {}
 ---@param spec string
 ---@return slopscoop.Anchor?
 function M.parse(spec)
-  local path, symbol = spec:match('^(.-)::([%w_%.]+)$')
+  local path, symbol = spec:match('^(.-)::(%S+)$')
   if path and path ~= '' then
     return { path = path, symbol = symbol }
   end
@@ -58,11 +58,59 @@ end
 ---@field first integer
 ---@field last integer
 
--- Parsed symbols by language and source text: decorating a deck resolves the
--- same files many times.
-local cache, cached = {}, 0
+-- Symbols by query and source text: decorating a deck resolves the same files
+-- many times. Keyed weakly by the query, so `vim.treesitter.query.set` (or an
+-- edited query file) starts afresh.
+local cache = setmetatable({}, { __mode = 'k' })
+local cached = 0
+
+-- tags.scm files (the tree-sitter code navigation convention, accepted as
+-- slopscoop queries) use directives Neovim does not define. They only matter
+-- for docstrings, which slopscoop ignores.
+for _, directive in ipairs({ 'strip!', 'select-adjacent!' }) do
+  pcall(vim.treesitter.query.add_directive, directive, function() end, {})
+end
+
+---@param capture string
+---@return 'symbol'|'name'|'extent'|'qualifier'|nil
+local function role(capture)
+  if capture == 'symbol' or vim.startswith(capture, 'definition.') then
+    return 'symbol'
+  elseif capture == 'name' or capture == 'extent' or capture == 'qualifier' then
+    return capture
+  end
+end
+
+---The rows that `node` covers, as adjusted by directives such as `#offset!`.
+---@return integer first, integer last  0-based, inclusive
+local function rows(node, source, metadata)
+  local range = vim.treesitter.get_range(node, source, metadata)
+  local first, last, end_col = range[1], range[4], range[5]
+  if end_col == 0 and last > first then
+    last = last - 1
+  end
+  return first, last
+end
+
+---The text of the nodes of one capture, as rewritten by directives such as
+---`#gsub!`.
+---@param nodes TSNode[]
+---@return string[]
+local function texts(nodes, source, metadata)
+  -- Directives set one text per capture, so they apply only to a lone node.
+  local opts = #nodes == 1 and { metadata = metadata } or nil
+  return vim.tbl_map(function(node)
+    return vim.treesitter.get_node_text(node, source, opts)
+  end, nodes)
+end
 
 ---The symbols that the language's `slopscoop` query captures in `lines`.
+---
+---A match names one symbol: `@symbol` (or a tags.scm `@definition.*`) is the
+---node it covers, widened by any `@extent` nodes; its `@name` nodes, joined
+---with dots, name it, after any `@qualifier` nodes. Enclosing symbols qualify
+---its name. A match with `(#set! slopscoop.scope "true")` only qualifies the
+---symbols inside it. When matches share a name node, the widest one stands.
 ---@param lang string
 ---@param lines string[]
 ---@return slopscoop.Symbol[]? symbols
@@ -72,67 +120,104 @@ function M.symbols(lang, lines)
     return nil, ('no treesitter parser for %s (install one, e.g. :TSInstall %s)'):format(lang, lang)
   end
   local ok, query = pcall(vim.treesitter.query.get, lang, 'slopscoop')
-  if not ok or not query then
+  if not ok then
+    return nil, ('the slopscoop query for %s does not compile: %s'):format(lang, query)
+  elseif not query then
     return nil, ('no slopscoop query for %s (add queries/%s/slopscoop.scm)'):format(lang, lang)
   end
   local source = table.concat(lines, '\n')
-  local key = lang .. '\0' .. source
-  if cache[key] then
-    return cache[key]
+  cache[query] = cache[query] or {}
+  if cache[query][source] then
+    return cache[query][source]
   end
   local tree = vim.treesitter.get_string_parser(source, lang):parse()[1]
 
-  local found = {} ---@type {node: TSNode, name: string}[]
-  local by_id = {} ---@type table<string, string>
-  for _, match in query:iter_matches(tree:root(), source, 0, -1) do
-    local node, name
+  ---@class slopscoop.Definition
+  ---@field node TSNode
+  ---@field name string
+  ---@field first integer
+  ---@field last integer
+  ---@field scope boolean
+
+  local by_name = {} ---@type table<string, slopscoop.Definition> keyed by the first name node
+  local order = {} ---@type string[]
+  local by_node = {} ---@type table<string, slopscoop.Definition> every @symbol node, keyed by id
+  for _, match, metadata in query:iter_matches(tree:root(), source, 0, -1) do
+    local node, key, first, last
+    local names, qualifiers = {}, {}
     for id, nodes in pairs(match) do
-      local capture = query.captures[id]
-      if capture == 'symbol' then
+      local r = role(query.captures[id])
+      if r == 'symbol' then
         node = nodes[#nodes]
-      elseif capture == 'name' then
-        name = vim.treesitter.get_node_text(nodes[#nodes], source)
+      end
+      if r == 'symbol' or r == 'extent' then
+        for _, n in ipairs(nodes) do
+          local a, b = rows(n, source, metadata[id])
+          first, last = math.min(first or a, a), math.max(last or b, b)
+        end
+      elseif r == 'name' then
+        key = nodes[1]:id()
+        vim.list_extend(names, texts(nodes, source, metadata[id]))
+      elseif r == 'qualifier' then
+        vim.list_extend(qualifiers, texts(nodes, source, metadata[id]))
       end
     end
-    if node and name then
-      found[#found + 1] = { node = node, name = name }
-      by_id[node:id()] = name
+    if node and #names > 0 then
+      local def = {
+        node = node,
+        name = table.concat(vim.list_extend(qualifiers, names), '.'),
+        first = first,
+        last = last,
+        scope = metadata['slopscoop.scope'] == 'true',
+      }
+      local seen = by_name[key]
+      if not seen then
+        by_name[key], order[#order + 1] = def, key
+      elseif def.last - def.first > seen.last - seen.first then
+        -- Update in place: nodes already recorded must keep naming one entry.
+        for k, v in pairs(def) do
+          seen[k] = v
+        end
+      end
+      by_node[node:id()] = by_name[key]
     end
   end
 
+  table.sort(order, function(a, b)
+    local x, y = by_name[a], by_name[b]
+    return x.first < y.first or (x.first == y.first and x.last > y.last)
+  end)
   local symbols = {}
-  for _, entry in ipairs(found) do
-    local parts = { entry.name }
-    local parent = entry.node:parent()
-    while parent do
-      local outer = by_id[parent:id()]
-      if outer then
-        table.insert(parts, 1, outer)
+  for _, key in ipairs(order) do
+    local def = by_name[key]
+    if not def.scope then
+      local parts = { def.name }
+      local parent, last = def.node:parent(), def
+      while parent do
+        local outer = by_node[parent:id()]
+        -- A symbol and its wrapper (a decorated definition) qualify it once.
+        if outer and outer ~= last then
+          table.insert(parts, 1, outer.name)
+          last = outer
+        end
+        parent = parent:parent()
       end
-      parent = parent:parent()
+      symbols[#symbols + 1] = { name = table.concat(parts, '.'), first = def.first + 1, last = def.last + 1 }
     end
-    local node = entry.node
-    local wrapper = node:parent()
-    if wrapper and wrapper:type() == 'decorated_definition' then
-      node = wrapper
-    end
-    local start_row, _, end_row, end_col = node:range()
-    if end_col == 0 and end_row > start_row then
-      end_row = end_row - 1
-    end
-    symbols[#symbols + 1] = { name = table.concat(parts, '.'), first = start_row + 1, last = end_row + 1 }
   end
   if cached >= 64 then
-    cache, cached = {}, 0
+    cache, cached = setmetatable({}, { __mode = 'k' }), 0
+    cache[query] = {}
   end
-  cache[key], cached = symbols, cached + 1
+  cache[query][source], cached = symbols, cached + 1
   return symbols
 end
 
 ---@param path string
+---@param lines string[]
 ---@return string?
-local function language(path)
-  local ft = vim.filetype.match({ filename = path })
+local function language(path, lines)
+  local ft = vim.filetype.match({ filename = path, contents = lines })
   return ft and vim.treesitter.language.get_lang(ft) or nil
 end
 
@@ -154,7 +239,7 @@ function M.resolve(root, anchor)
     end
     return { path = path, first = first, last = last }
   end
-  local lang = language(path)
+  local lang = language(path, lines)
   if not lang then
     return nil, 'unknown language for ' .. anchor.path
   end

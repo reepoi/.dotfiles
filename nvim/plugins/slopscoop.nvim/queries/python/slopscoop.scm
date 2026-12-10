@@ -19,3 +19,13 @@
     (expression_statement
       (assignment
         left: (identifier) @name)) @symbol))
+
+; Decorators belong to the definition: when matches share a @name, the widest
+; @symbol stands.
+(decorated_definition
+  definition: (function_definition
+    name: (identifier) @name)) @symbol
+
+(decorated_definition
+  definition: (class_definition
+    name: (identifier) @name)) @symbol

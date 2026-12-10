@@ -113,7 +113,15 @@ Set a keymap to `false` to disable it.
 
 Highlights: `SlopScoopAnchor`, `SlopScoopReviewed`, `SlopScoopNotes`.
 
-Symbol anchors for a language use the query `queries/<lang>/slopscoop.scm`,
-capturing `@symbol` (the definition) and `@name`.
+Symbol anchors for a language use the query `queries/<lang>/slopscoop.scm`
+(Python and Clojure are built in). Each match names one symbol:
+  `@symbol`     the node whose lines the anchor covers
+  `@name`       its name; several are joined with dots
+  `@extent`     optional nodes that widen the range (attributes, comments)
+  `@qualifier`  optional names put before `@name` (a Go receiver)
+Enclosing symbols qualify names. `(#set! slopscoop.scope "true")` makes a
+match only qualify the symbols inside it. When matches share a `@name` node,
+the widest `@symbol` stands. A grammar's `tags.scm` works as it is:
+`@definition.*` counts as `@symbol`. See |:EditQuery| and |:InspectTree|.
 
  vim:tw=78:ts=8:ft=help:norl:

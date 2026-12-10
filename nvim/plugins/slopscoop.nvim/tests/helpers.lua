@@ -56,6 +56,30 @@ H.python = {
   '        self.a = v',
 }
 
+H.clojure = {
+  '(ns my.app)',
+  '',
+  '(defn ^:private helper-fn? [x]',
+  '  x)',
+  '',
+  '(defmulti area :shape)',
+  '(defmethod area :circle [c] 1)',
+  '(defmethod area :square [s] 2)',
+  '',
+  '(defprotocol Shape',
+  '  (perimeter [this]))',
+  '',
+  '(defrecord Point [x y]',
+  '  Shape',
+  '  (perimeter [this]',
+  '    0))',
+  '',
+  '(extend-type Circle',
+  '  Shape',
+  '  (perimeter',
+  '    ([this] 1)))',
+}
+
 H.deck = {
   '# Data',
   '',
