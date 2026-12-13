@@ -1,6 +1,6 @@
 -- nvim-treesitter `main` branch (the `master` branch does not support 0.12).
 -- Parsers are built with the `tree-sitter` CLI and a C compiler.
-local ensure_installed = { "javascript", "typescript", "c", "lua", "rust", "typst", "python", "markdown" }
+local ensure_installed = { "javascript", "typescript", "c", "lua", "rust", "typst", "python", "markdown", "elm", "sql" }
 
 require('nvim-treesitter').install(ensure_installed)
 

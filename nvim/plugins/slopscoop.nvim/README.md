@@ -26,7 +26,7 @@ It has no dependencies, and it doesn't depend on any particular LSP.
 - Neovim 0.12 or later
 - git
 - A treesitter parser for each language whose symbols you anchor
-  (e.g. `:TSInstall python clojure`). Line anchors need no parser.
+  (e.g. `:TSInstall python clojure elm sql javascript`). Line anchors need no parser.
 
 ## Installation
 
@@ -68,7 +68,7 @@ Anchors:
 
 | Anchor | Code |
 |---|---|
-| `path::Name` | a definition, found with the language's treesitter query; nested names are dotted (`Class.method`), and decorators are included. Python and Clojure are built in; see [Other languages](#other-languages) |
+| `path::Name` | a definition, found with the language's treesitter query; nested names are dotted (`Class.method`), and decorators are included. Python, Clojure, Elm, SQL and JavaScript are built in; see [Other languages](#other-languages) |
 | `path:12-20` | lines 12 to 20 |
 | `path:12` | line 12 |
 | `path` | the whole file |
@@ -182,7 +182,7 @@ Set a keymap to `false` to disable it. The highlight groups are
 ### Other languages
 
 Symbol anchors use the treesitter query `queries/<lang>/slopscoop.scm` on
-`'runtimepath'`. Python and Clojure ship with the plugin. Add a query to your
+`'runtimepath'`. Python, Clojure, Elm, SQL and JavaScript ship with the plugin. Add a query to your
 config to support another language, or extend a shipped one with `;extends`.
 Write and test queries with `:InspectTree` and `:EditQuery <lang>`.
 
@@ -210,6 +210,22 @@ In Clojure, `(defmethod area :circle ...)` is `area.:circle` and the
 `defmulti` is `area`. Protocol methods are qualified by their record, type or
 `extend-type`, e.g. `Point.area`. Names with the same qualified name, such as
 separate arities, are ambiguous.
+
+In Elm, a top-level definition includes its type annotation and doc comment
+(`{-| ... -}`), and so do custom types, type aliases and ports. A branch of a
+`case` on a custom type is named by its constructor under the definition it is
+in: `update.Increment`, and `sync.InWorkspace.Local` for a nested `case`.
+`Just`, `Nothing`, `Ok` and `Err` branches are left out. Two branches on the
+same constructor are ambiguous.
+
+In SQL, `CREATE TABLE`, `VIEW`, `INDEX`, `TRIGGER`, `FUNCTION`, `TYPE` and
+`SEQUENCE` statements are named by what they create, with the comments right
+above them. The grammar does not parse every dialect (SQLite's `CREATE TRIGGER`
+is an error, and so is the rest of the file after it): use line anchors there.
+
+In JavaScript, functions, classes, their methods and fields (`Shape.area`),
+and module-level `const`, `let` and `var` are symbols, with `export` and a
+`/** ... */` comment above them.
 
 ## Development
 

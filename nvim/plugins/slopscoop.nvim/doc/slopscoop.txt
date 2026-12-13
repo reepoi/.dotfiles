@@ -114,7 +114,8 @@ Set a keymap to `false` to disable it.
 Highlights: `SlopScoopAnchor`, `SlopScoopReviewed`, `SlopScoopNotes`.
 
 Symbol anchors for a language use the query `queries/<lang>/slopscoop.scm`
-(Python and Clojure are built in). Each match names one symbol:
+(Python, Clojure, Elm, SQL and JavaScript are built in). Each match names one
+symbol:
   `@symbol`     the node whose lines the anchor covers
   `@name`       its name; several are joined with dots
   `@extent`     optional nodes that widen the range (attributes, comments)

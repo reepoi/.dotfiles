@@ -20,7 +20,13 @@ local root
 T['resolve'] = MiniTest.new_set({
   hooks = {
     pre_once = function()
-      root = H.repo({ ['pkg/mod.py'] = H.python, ['src/app.clj'] = H.clojure })
+      root = H.repo({
+        ['pkg/mod.py'] = H.python,
+        ['src/app.clj'] = H.clojure,
+        ['src/Main.elm'] = H.elm,
+        ['db/schema.sql'] = H.sql,
+        ['web/app.mjs'] = H.javascript,
+      })
     end,
   },
 })
@@ -85,6 +91,34 @@ T['resolve']['clojure definitions, multimethods and protocols'] = function()
   eq(lines_of('src/app.clj::Point.perimeter'), { 15, 16 })
   eq(lines_of('src/app.clj::Circle.perimeter'), { 20, 21 })
   eq(lines_of('src/app.clj::Circle'), 'no symbol Circle in src/app.clj')
+end
+
+T['resolve']['elm definitions, types and case branches'] = function()
+  eq(lines_of('src/Main.elm::Model'), { 3, 5 })
+  eq(lines_of('src/Main.elm::Msg'), { 8, 10 })
+  eq(lines_of('src/Main.elm::update'), { 13, 30 })
+  eq(lines_of('src/Main.elm::update.Add'), { 17, 23 })
+  eq(lines_of('src/Main.elm::update.Reset'), { 25, 30 })
+  eq(lines_of('src/Main.elm::toBridge'), { 33, 33 })
+  eq(lines_of('src/Main.elm::plain'), { 36, 37 })
+  eq(lines_of('src/Main.elm::update.Add.Just'), 'no symbol update.Add.Just in src/Main.elm')
+  eq(lines_of('src/Main.elm::zero'), 'no symbol zero in src/Main.elm')
+end
+
+T['resolve']['sql statements with their comments'] = function()
+  eq(lines_of('db/schema.sql::schema'), { 1, 5 })
+  eq(lines_of('db/schema.sql::schema_name'), { 6, 6 })
+  eq(lines_of('db/schema.sql::lineage'), { 8, 10 })
+end
+
+T['resolve']['javascript functions, classes and module bindings'] = function()
+  eq(lines_of('web/app.mjs::plain'), { 3, 6 })
+  eq(lines_of('web/app.mjs::exported'), { 8, 8 })
+  eq(lines_of('web/app.mjs::arrow'), { 10, 10 })
+  eq(lines_of('web/app.mjs::box'), { 11, 11 })
+  eq(lines_of('web/app.mjs::Shape'), { 13, 18 })
+  eq(lines_of('web/app.mjs::Shape.area'), { 14, 16 })
+  eq(lines_of('web/app.mjs::Shape.sides'), { 17, 17 })
 end
 
 -- The query contract, exercised with queries set for the test.
